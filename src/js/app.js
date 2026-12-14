@@ -16,7 +16,8 @@
   };
 
   let state = createDefaultState();
-  let appInfo = { version: '1.0.0', platform: 'browser', stateFilePath: 'localStorage' };
+  let appInfo = { version: '1.0.2', platform: 'browser', stateFilePath: 'localStorage' };
+  let updateState = { checked: false, hasUpdate: false, installing: false, info: null, progressText: '' };
   let saveTimer = null;
 
   // Ephemeral composer attachments
@@ -34,6 +35,77 @@
     await loadPersistedState();
     bindGlobalEvents();
     renderAll();
+    if (window.lawrenceAPI && window.lawrenceAPI.checkUpdate) {
+      window.lawrenceAPI.onUpdateProgress((info) => {
+        updateState.progressText = info.message || `正在下载 (${info.percent || 0}%)...`;
+        renderUpdateButton();
+      });
+      setTimeout(() => checkAppUpdate(true), 2500);
+    }
+  }
+
+  async function checkAppUpdate(silent = false) {
+    if (!window.lawrenceAPI || !window.lawrenceAPI.checkUpdate) {
+      if (!silent) toast('仅桌面客户端支持自动检查更新');
+      return;
+    }
+    if (!silent) toast('正在检查最新版本...');
+    const res = await window.lawrenceAPI.checkUpdate();
+    updateState.checked = true;
+    if (!res || !res.ok) {
+      if (!silent) toast(res?.error || '检查更新失败，请稍后重试');
+      return;
+    }
+    updateState.hasUpdate = !!res.hasUpdate;
+    updateState.info = res;
+    renderUpdateButton();
+    if (state.ui.activeView === 'settings' && state.ui.settingsTab === 'general') {
+      renderSettingsView();
+    }
+    if (res.hasUpdate) {
+      toast(`发现新版本 v${res.latestVersion}，点击右上角按钮即可一键自动更新`);
+    } else if (!silent) {
+      toast(`当前已是最新版本 (v${res.currentVersion})`);
+    }
+  }
+
+  async function startAutoUpdate() {
+    if (updateState.installing) return;
+    const info = updateState.info;
+    if (!info || !info.downloadUrl) {
+      if (info && info.releaseUrl && window.lawrenceAPI) {
+        window.lawrenceAPI.openExternal(info.releaseUrl);
+      }
+      return;
+    }
+    updateState.installing = true;
+    updateState.progressText = '准备下载更新...';
+    renderUpdateButton();
+    const res = await window.lawrenceAPI.installUpdate({
+      downloadUrl: info.downloadUrl,
+      assetName: info.assetName
+    });
+    if (!res || !res.ok) {
+      updateState.installing = false;
+      updateState.progressText = '';
+      renderUpdateButton();
+      toast(`自动更新失败：${res?.error || '请稍后重试'}`);
+    }
+  }
+
+  function renderUpdateButton() {
+    const btn = $('#updateBtn');
+    const txt = $('#updateBtnText');
+    if (!btn || !txt) return;
+    if (updateState.installing) {
+      btn.classList.remove('hidden');
+      txt.textContent = `⏳ ${updateState.progressText || '正在更新...'}`;
+    } else if (updateState.hasUpdate && updateState.info) {
+      btn.classList.remove('hidden');
+      txt.textContent = `⬇ 更新至 v${updateState.info.latestVersion}`;
+    } else {
+      btn.classList.add('hidden');
+    }
   }
 
   function injectIcons() {
@@ -132,6 +204,9 @@
     $('#toggleDrawerBtn').addEventListener('click', toggleDrawer);
     $('#dndToggleBtn').addEventListener('click', toggleDnd);
     $('#feedsBtn').addEventListener('click', openFeedsModal);
+    if ($('#updateBtn')) {
+      $('#updateBtn').addEventListener('click', startAutoUpdate);
+    }
     $('#aiModePill').addEventListener('click', () => {
       state.ui.settingsTab = 'ai';
       switchView('settings');
@@ -1726,6 +1801,19 @@
           </div>
         </div>
         <div class="card">
+          <div class="card-title">软件版本与自动更新</div>
+          <div class="card-row">
+            <div>
+              <div class="card-sub">当前版本：<strong>v${escapeHtml(appInfo.version)}</strong></div>
+              <div class="card-meta">${updateState.hasUpdate && updateState.info ? `发现新版本 v${escapeHtml(updateState.info.latestVersion)}，点击右侧按钮将自动下载并重启完成更新` : '每次启动自动检查 GitHub 最新版本'}</div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn" id="manualCheckUpdateBtn">检查更新</button>
+              ${updateState.hasUpdate ? `<button class="btn btn-primary" id="settingsInstallUpdateBtn">${updateState.installing ? '正在更新...' : `立即更新至 v${escapeHtml(updateState.info.latestVersion)}`}</button>` : ''}
+            </div>
+          </div>
+        </div>
+        <div class="card">
           <div class="card-title">本地持久化数据管理</div>
           <div class="card-meta">数据存储路径：<code>${escapeHtml(appInfo.stateFilePath || 'Browser localStorage')}</code></div>
           <div style="display:flex;gap:8px;">
@@ -1735,6 +1823,10 @@
         </div>
       `;
       $('#setDndBtn').addEventListener('click', () => { toggleDnd(); renderSettingsView(); });
+      $('#manualCheckUpdateBtn').addEventListener('click', () => checkAppUpdate(false));
+      if ($('#settingsInstallUpdateBtn')) {
+        $('#settingsInstallUpdateBtn').addEventListener('click', startAutoUpdate);
+      }
       $('#openDataDirBtn').addEventListener('click', () => {
         if (window.lawrenceAPI && appInfo.userDataPath) window.lawrenceAPI.openPath(appInfo.userDataPath);
         else toast('仅桌面端支持打开本地目录');

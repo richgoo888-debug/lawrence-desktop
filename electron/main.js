@@ -1,7 +1,11 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
+const { spawn, execFileSync } = require('child_process');
 const { LocalStore } = require('./store');
+
+const GITHUB_REPO = 'richgoo888-debug/lawrence-desktop';
 
 let mainWindow = null;
 let store = null;
@@ -166,6 +170,155 @@ function registerIpcHandlers() {
       userDataPath: app.getPath('userData'),
       stateFilePath: store.filePath
     };
+  });
+
+  ipcMain.handle('app:open-external', async (_event, url) => {
+    if (url && /^https?:\/\//i.test(url)) {
+      await shell.openExternal(url);
+      return { ok: true };
+    }
+    return { ok: false };
+  });
+
+  ipcMain.handle('app:check-update', async () => {
+    try {
+      const currentVersion = app.getVersion();
+      const response = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
+        headers: {
+          'User-Agent': 'Lawrence-Desktop',
+          Accept: 'application/vnd.github+json'
+        }
+      });
+      if (!response.ok) {
+        return { ok: false, currentVersion, error: `检查更新失败 (HTTP ${response.status})` };
+      }
+      const release = await response.json();
+      const latestVersion = String(release.tag_name || '').replace(/^v/i, '');
+      const hasUpdate = compareSemver(latestVersion, currentVersion) > 0;
+      const assets = Array.isArray(release.assets) ? release.assets : [];
+
+      let targetAsset = null;
+      if (process.platform === 'darwin') {
+        targetAsset =
+          assets.find((a) => a.name.endsWith(`mac-${process.arch}.zip`)) ||
+          assets.find((a) => a.name.endsWith(`mac-${process.arch}.dmg`)) ||
+          assets.find((a) => a.name.includes('mac') && a.name.endsWith('.zip'));
+      } else if (process.platform === 'win32') {
+        targetAsset = assets.find((a) => a.name.endsWith('.exe'));
+      }
+
+      return {
+        ok: true,
+        currentVersion,
+        latestVersion,
+        hasUpdate,
+        releaseUrl: release.html_url || `https://github.com/${GITHUB_REPO}/releases`,
+        notes: release.body || '',
+        assetName: targetAsset ? targetAsset.name : '',
+        downloadUrl: targetAsset ? targetAsset.browser_download_url : ''
+      };
+    } catch (err) {
+      return { ok: false, currentVersion: app.getVersion(), error: err.message || '网络异常' };
+    }
+  });
+
+  ipcMain.handle('app:install-update', async (_event, payload) => {
+    const sendProgress = (info) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('update:progress', info);
+      }
+    };
+
+    try {
+      const { downloadUrl, assetName } = payload || {};
+      if (!downloadUrl || !assetName) {
+        return { ok: false, error: '缺少安装包下载地址' };
+      }
+
+      sendProgress({ stage: 'downloading', percent: 5, message: '正在连接下载新版安装包...' });
+      const res = await fetch(downloadUrl, {
+        headers: { 'User-Agent': 'Lawrence-Desktop' },
+        redirect: 'follow'
+      });
+      if (!res.ok || !res.body) {
+        return { ok: false, error: `下载失败 (HTTP ${res.status})` };
+      }
+
+      const totalBytes = Number(res.headers.get('content-length') || 0);
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lawrence-update-'));
+      const downloadPath = path.join(tmpDir, assetName);
+      const fileStream = fs.createWriteStream(downloadPath);
+
+      let received = 0;
+      const reader = res.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        fileStream.write(Buffer.from(value));
+        received += value.byteLength;
+        if (totalBytes > 0) {
+          const percent = Math.min(99, Math.round((received / totalBytes) * 100));
+          sendProgress({ stage: 'downloading', percent, message: `正在下载新版 (${percent}%)...` });
+        }
+      }
+      await new Promise((resolve, reject) => {
+        fileStream.on('finish', resolve);
+        fileStream.on('error', reject);
+        fileStream.end();
+      });
+
+      if (process.platform === 'darwin' && assetName.endsWith('.zip')) {
+        sendProgress({ stage: 'installing', percent: 100, message: '正在解压并替换应用，即将自动重启...' });
+        const extractDir = path.join(tmpDir, 'extracted');
+        fs.mkdirSync(extractDir, { recursive: true });
+        execFileSync('ditto', ['-xk', downloadPath, extractDir]);
+
+        const extractedEntries = fs.readdirSync(extractDir);
+        const appBundleName = extractedEntries.find((n) => n.endsWith('.app'));
+        if (!appBundleName) {
+          return { ok: false, error: '未在安装包中找到 .app 应用' };
+        }
+        const newAppPath = path.join(extractDir, appBundleName);
+        try {
+          execFileSync('xattr', ['-cr', newAppPath]);
+        } catch {}
+
+        const currentAppPath = path.resolve(process.execPath, '../../..');
+        const isPackagedApp = currentAppPath.endsWith('.app') && !currentAppPath.includes('Electron.app');
+        const targetAppPath = isPackagedApp ? currentAppPath : path.join('/Applications', appBundleName);
+
+        const updaterScript = path.join(tmpDir, 'apply-update.sh');
+        const scriptContent = [
+          '#!/bin/bash',
+          'sleep 1.5',
+          `TARGET="${targetAppPath.replace(/"/g, '\\"')}"`,
+          `NEW_APP="${newAppPath.replace(/"/g, '\\"')}"`,
+          'rm -rf "$TARGET"',
+          'mv "$NEW_APP" "$TARGET"',
+          'xattr -cr "$TARGET" 2>/dev/null || true',
+          'open "$TARGET"',
+          `rm -rf "${tmpDir.replace(/"/g, '\\"')}"`
+        ].join('\n');
+        fs.writeFileSync(updaterScript, scriptContent, { mode: 0o755 });
+
+        const child = spawn('/bin/bash', [updaterScript], {
+          detached: true,
+          stdio: 'ignore'
+        });
+        child.unref();
+        setTimeout(() => app.quit(), 400);
+        return { ok: true, restarting: true };
+      }
+
+      sendProgress({ stage: 'installing', percent: 100, message: '下载完成，正在启动安装程序...' });
+      await shell.openPath(downloadPath);
+      if (process.platform === 'win32') {
+        setTimeout(() => app.quit(), 800);
+      }
+      return { ok: true, openedInstaller: true };
+    } catch (err) {
+      return { ok: false, error: err.message || '自动更新失败' };
+    }
   });
 
   ipcMain.handle('dialog:select-folder', async () => {
@@ -337,6 +490,18 @@ function registerIpcHandlers() {
       return { ok: false, fallback: true, error: err.message || '请求异常' };
     }
   });
+}
+
+function compareSemver(a, b) {
+  const pa = String(a || '0').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '0').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const na = pa[i] || 0;
+    const nb = pb[i] || 0;
+    if (na > nb) return 1;
+    if (na < nb) return -1;
+  }
+  return 0;
 }
 
 function formatFileSize(bytes) {

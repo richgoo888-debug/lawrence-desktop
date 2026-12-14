@@ -16,8 +16,16 @@ contextBridge.exposeInMainWorld('lawrenceAPI', {
   chatWithAI: (payload) => ipcRenderer.invoke('ai:chat', payload),
   testAIConnection: (config) => ipcRenderer.invoke('ai:test-connection', config),
 
-  // App metadata & shortcuts
+  // App metadata, auto-update & shortcuts
   getAppInfo: () => ipcRenderer.invoke('app:get-info'),
+  checkUpdate: () => ipcRenderer.invoke('app:check-update'),
+  installUpdate: (payload) => ipcRenderer.invoke('app:install-update', payload),
+  openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
+  onUpdateProgress: (callback) => {
+    const listener = (_event, info) => callback(info);
+    ipcRenderer.on('update:progress', listener);
+    return () => ipcRenderer.removeListener('update:progress', listener);
+  },
   onMenuAction: (callback) => {
     const listener = (_event, action) => callback(action);
     ipcRenderer.on('menu:action', listener);
