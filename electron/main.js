@@ -273,16 +273,16 @@ function registerIpcHandlers() {
   ipcMain.handle('ai:test-connection', async (_event, config) => {
     try {
       const { baseUrl, apiKey, model } = config || {};
-      if (!baseUrl || !apiKey || !model) {
-        return { ok: false, error: '请先填写 API Base URL、API Key 和模型名称。' };
+      const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?/i.test(baseUrl || '');
+      if (!baseUrl || !model || (!apiKey && !isLocal)) {
+        return { ok: false, error: '请先填写 API Base URL、API Key（本地 Ollama 可留空）和模型名称。' };
       }
       const endpoint = `${baseUrl.replace(/\/+$/, '')}/chat/completions`;
+      const headers = { 'Content-Type': 'application/json' };
+      if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
       const response = await fetch(endpoint, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`
-        },
+        headers,
         body: JSON.stringify({
           model,
           messages: [{ role: 'user', content: '请回复“连接成功”四个字。' }],
@@ -306,16 +306,16 @@ function registerIpcHandlers() {
   ipcMain.handle('ai:chat', async (_event, payload) => {
     try {
       const { config, messages } = payload || {};
-      if (!config || !config.enabled || !config.apiKey || !config.baseUrl || !config.model) {
+      const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?/i.test(config?.baseUrl || '');
+      if (!config || !config.enabled || !config.baseUrl || !config.model || (!config.apiKey && !isLocal)) {
         return { ok: false, fallback: true, reason: 'AI API 未启用或未配置' };
       }
       const endpoint = `${config.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+      const headers = { 'Content-Type': 'application/json' };
+      if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
       const response = await fetch(endpoint, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${config.apiKey}`
-        },
+        headers,
         body: JSON.stringify({
           model: config.model,
           messages,

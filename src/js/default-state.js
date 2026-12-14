@@ -89,11 +89,13 @@
       },
       aiConfig: {
         enabled: false,
-        provider: 'openai-compatible',
-        baseUrl: 'https://api.openai.com/v1',
+        provider: 'deepseek',
+        providerName: 'DeepSeek',
+        baseUrl: 'https://api.deepseek.com/v1',
         apiKey: '',
-        model: 'gpt-4o-mini',
-        temperature: 0.3
+        model: 'deepseek-chat',
+        temperature: 0.3,
+        customProviders: []
       },
       projects: [
         {

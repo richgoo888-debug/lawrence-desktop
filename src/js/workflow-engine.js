@@ -207,7 +207,8 @@
 
   async function generateReply(state, topic, userText, attachedContext) {
     // If real LLM API is enabled and configured, call via Electron main process
-    if (window.lawrenceAPI && state.aiConfig && state.aiConfig.enabled && state.aiConfig.apiKey) {
+    const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?/i.test(state.aiConfig?.baseUrl || '');
+    if (window.lawrenceAPI && state.aiConfig && state.aiConfig.enabled && state.aiConfig.baseUrl && state.aiConfig.model && (state.aiConfig.apiKey || isLocal)) {
       const history = (state.messagesByTopic[topic.id] || [])
         .slice(-8)
         .map((m) => ({

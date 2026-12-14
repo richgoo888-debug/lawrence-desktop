@@ -50,6 +50,13 @@
         const saved = await window.lawrenceAPI.loadState();
         if (saved && saved.schemaVersion) {
           state = mergeDeep(createDefaultState(), saved);
+          if (state.aiConfig && state.aiConfig.provider === 'openai-compatible' && !state.aiConfig.apiKey) {
+            state.aiConfig.provider = 'deepseek';
+            state.aiConfig.providerName = 'DeepSeek';
+            state.aiConfig.baseUrl = 'https://api.deepseek.com/v1';
+            state.aiConfig.model = 'deepseek-chat';
+          }
+          if (!Array.isArray(state.aiConfig.customProviders)) state.aiConfig.customProviders = [];
         }
         window.lawrenceAPI.onMenuAction(handleMenuAction);
       } else {
@@ -281,10 +288,11 @@
     $('#dndIndicator').textContent = state.ui.dnd ? '免打扰：开' : '免打扰：关';
 
     // AI Mode Pill
-    const aiActive = !!(state.aiConfig && state.aiConfig.enabled && state.aiConfig.apiKey);
+    const isLocalAi = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?/i.test(state.aiConfig?.baseUrl || '');
+    const aiActive = !!(state.aiConfig && state.aiConfig.enabled && state.aiConfig.baseUrl && state.aiConfig.model && (state.aiConfig.apiKey || isLocalAi));
     const pill = $('#aiModePill');
     pill.classList.toggle('api-active', aiActive);
-    $('#aiModeText').textContent = aiActive ? `大模型：${state.aiConfig.model}` : '内置法律引擎';
+    $('#aiModeText').textContent = aiActive ? `${state.aiConfig.providerName || 'DeepSeek'} · ${state.aiConfig.model}` : '内置法律引擎';
 
     // Topbar title
     const titleMap = {
@@ -1740,18 +1748,31 @@
       });
     } else if (tab === 'ai') {
       const cfg = state.aiConfig;
+      if (!Array.isArray(cfg.customProviders)) cfg.customProviders = [];
+      const isDeepSeek = (cfg.provider || 'deepseek') === 'deepseek';
       pane.innerHTML = `
         <div class="card">
-          <div class="card-title">可选大模型 API 配置（OpenAI 兼容协议）</div>
-          <div class="card-sub">未启用时自动使用内置法律工作流引擎（完全离线可用）；启用后可接入 OpenAI、DeepSeek、通义千问、Gemini OpenAI 兼容端点或本地 Ollama。</div>
+          <div class="card-title">大模型配置（默认 DeepSeek，支持自定义其他模型商）</div>
+          <div class="card-sub">默认已预置 DeepSeek 官方配置（deepseek-chat / deepseek-reasoner）；切换为「自定义模型商」后可自由添加任意 OpenAI 兼容模型商并保存。未启用时使用内置离线法律引擎。</div>
           <div class="form-group">
             <label style="display:flex;align-items:center;gap:8px;font-weight:600;">
               <input type="checkbox" id="aiEnabledChk" ${cfg.enabled ? 'checked' : ''} /> 启用真实大模型对话
             </label>
           </div>
           <div class="form-group">
+            <label class="form-label">模型服务商</label>
+            <select id="aiProviderSel" class="form-select">
+              <option value="deepseek" ${isDeepSeek ? 'selected' : ''}>DeepSeek（默认）</option>
+              <option value="custom" ${!isDeepSeek ? 'selected' : ''}>自定义模型商（OpenAI 兼容）</option>
+            </select>
+          </div>
+          <div class="form-group ${isDeepSeek ? 'hidden' : ''}" id="aiCustomNameWrap">
+            <label class="form-label">自定义模型商名称</label>
+            <input id="aiCustomName" class="form-input" value="${escapeHtml(isDeepSeek ? '' : (cfg.providerName || ''))}" placeholder="例如：通义千问 / OpenAI / Kimi / 公司私有模型" />
+          </div>
+          <div class="form-group">
             <label class="form-label">API Base URL</label>
-            <input id="aiBaseUrl" class="form-input" value="${escapeHtml(cfg.baseUrl)}" placeholder="https://api.openai.com/v1 或 https://api.deepseek.com/v1" />
+            <input id="aiBaseUrl" class="form-input" value="${escapeHtml(cfg.baseUrl || 'https://api.deepseek.com/v1')}" placeholder="https://api.deepseek.com/v1" />
           </div>
           <div class="form-group">
             <label class="form-label">API Key（仅保存在本机，不会上传至第三方）</label>
@@ -1759,23 +1780,103 @@
           </div>
           <div class="form-group">
             <label class="form-label">模型名称（Model）</label>
-            <input id="aiModel" class="form-input" value="${escapeHtml(cfg.model)}" placeholder="gpt-4o-mini / deepseek-chat / qwen-plus" />
+            <input id="aiModel" class="form-input" value="${escapeHtml(cfg.model || 'deepseek-chat')}" placeholder="deepseek-chat" />
+            ${isDeepSeek ? `
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+                <button class="quick-chip" data-pick-model="deepseek-chat">deepseek-chat（通用对话）</button>
+                <button class="quick-chip" data-pick-model="deepseek-reasoner">deepseek-reasoner（深度推理）</button>
+              </div>
+            ` : ''}
           </div>
-          <div style="display:flex;gap:8px;">
-            <button class="btn btn-primary" id="saveAiBtn">保存配置</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-primary" id="saveAiBtn">保存并应用</button>
             <button class="btn" id="testAiBtn">测试连通性</button>
+            <button class="btn" id="saveCustomProviderBtn">＋ 保存到自定义模型商列表</button>
           </div>
           <div id="aiTestResult" class="card-meta"></div>
         </div>
+        <div class="card">
+          <div class="card-title">我的自定义模型商 (${cfg.customProviders.length})</div>
+          ${cfg.customProviders.length ? cfg.customProviders.map((cp) => `
+            <div class="card-row" style="padding:8px 0;border-bottom:1px solid var(--hairline);">
+              <div>
+                <strong>${escapeHtml(cp.name)}</strong> <span class="badge badge-indigo">${escapeHtml(cp.model)}</span>
+                <div class="card-meta">${escapeHtml(cp.baseUrl)}</div>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button class="btn btn-primary btn-sm" data-use-cp="${cp.id}">切换使用</button>
+                <button class="btn btn-danger btn-sm" data-del-cp="${cp.id}">删除</button>
+              </div>
+            </div>
+          `).join('') : '<div class="card-meta">暂无已保存的自定义模型商。切换上方为「自定义模型商」，填写名称、Base URL、API Key 与模型名后点击「保存到自定义模型商列表」，即可随时一键切换。</div>'}
+        </div>
       `;
+      $('#aiProviderSel').addEventListener('change', (e) => {
+        const pid = e.target.value;
+        cfg.provider = pid;
+        if (pid === 'deepseek') {
+          cfg.providerName = 'DeepSeek';
+          cfg.baseUrl = 'https://api.deepseek.com/v1';
+          cfg.model = 'deepseek-chat';
+        } else {
+          cfg.providerName = cfg.providerName && cfg.providerName !== 'DeepSeek' ? cfg.providerName : '';
+          if (cfg.baseUrl === 'https://api.deepseek.com/v1') cfg.baseUrl = '';
+          if (cfg.model === 'deepseek-chat' || cfg.model === 'deepseek-reasoner') cfg.model = '';
+        }
+        renderSettingsView();
+      });
+      $$('[data-pick-model]', pane).forEach((b) => {
+        b.addEventListener('click', () => {
+          $('#aiModel').value = b.getAttribute('data-pick-model');
+        });
+      });
       $('#saveAiBtn').addEventListener('click', () => {
-        state.aiConfig.enabled = $('#aiEnabledChk').checked;
-        state.aiConfig.baseUrl = $('#aiBaseUrl').value.trim();
-        state.aiConfig.apiKey = $('#aiApiKey').value.trim();
-        state.aiConfig.model = $('#aiModel').value.trim();
-        toast('AI 模型配置已保存至本地');
+        const pid = $('#aiProviderSel').value;
+        cfg.enabled = $('#aiEnabledChk').checked;
+        cfg.provider = pid;
+        cfg.providerName = pid === 'deepseek' ? 'DeepSeek' : ($('#aiCustomName').value.trim() || '自定义模型商');
+        cfg.baseUrl = $('#aiBaseUrl').value.trim();
+        cfg.apiKey = $('#aiApiKey').value.trim();
+        cfg.model = $('#aiModel').value.trim();
+        toast(`已保存模型配置：${cfg.providerName} (${cfg.model})`);
         renderChrome();
         persistState();
+      });
+      $('#saveCustomProviderBtn').addEventListener('click', () => {
+        const pid = $('#aiProviderSel').value;
+        const name = pid === 'deepseek' ? 'DeepSeek' : ($('#aiCustomName').value.trim() || '自定义模型商');
+        const baseUrl = $('#aiBaseUrl').value.trim();
+        const apiKey = $('#aiApiKey').value.trim();
+        const model = $('#aiModel').value.trim();
+        if (!baseUrl || !model) return toast('请先填写 Base URL 和模型名称');
+        cfg.customProviders.unshift({ id: 'cp-' + Date.now(), name, baseUrl, apiKey, model });
+        toast(`已保存自定义模型商「${name}」`);
+        renderSettingsView();
+        persistState();
+      });
+      $$('[data-use-cp]', pane).forEach((b) => {
+        b.addEventListener('click', () => {
+          const cp = cfg.customProviders.find((x) => x.id === b.getAttribute('data-use-cp'));
+          if (!cp) return;
+          cfg.provider = 'custom';
+          cfg.providerName = cp.name;
+          cfg.baseUrl = cp.baseUrl;
+          cfg.apiKey = cp.apiKey;
+          cfg.model = cp.model;
+          cfg.enabled = true;
+          toast(`已切换至：${cp.name} (${cp.model})`);
+          renderSettingsView();
+          renderChrome();
+          persistState();
+        });
+      });
+      $$('[data-del-cp]', pane).forEach((b) => {
+        b.addEventListener('click', () => {
+          cfg.customProviders = cfg.customProviders.filter((x) => x.id !== b.getAttribute('data-del-cp'));
+          toast('已删除自定义模型商');
+          renderSettingsView();
+          persistState();
+        });
       });
       $('#testAiBtn').addEventListener('click', async () => {
         const resEl = $('#aiTestResult');
