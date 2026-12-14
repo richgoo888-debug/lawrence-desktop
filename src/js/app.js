@@ -1,5 +1,5 @@
 (function () {
-  const { AVATARS, ROLE_PERMISSION_MATRIX, renderAvatarSvg, createDefaultState } = window.LAWRENCE_CONSTANTS;
+  const { AVATARS, ROLE_PERMISSION_MATRIX, renderAvatarSvg, createDefaultState, createDemoState } = window.LAWRENCE_CONSTANTS;
   const { generateReply, formatNowTime, escapeHtml } = window.LAWRENCE_ENGINE;
 
   const ICONS = {
@@ -16,7 +16,7 @@
   };
 
   let state = createDefaultState();
-  let appInfo = { version: '1.0.2', platform: 'browser', stateFilePath: 'localStorage' };
+  let appInfo = { version: '1.0.3', platform: 'browser', stateFilePath: 'localStorage' };
   let updateState = { checked: false, hasUpdate: false, installing: false, info: null, progressText: '' };
   let saveTimer = null;
 
@@ -115,27 +115,59 @@
     });
   }
 
+  function isLegacyUntouchedDemoState(saved) {
+    if (!saved || (saved.schemaVersion || 1) >= 2) return false;
+    const demoIds = new Set(['proj-xinghai', 'proj-zhisuan', 'proj-gaoxin', 'proj-huadong']);
+    const projs = Array.isArray(saved.projects) ? saved.projects : [];
+    return projs.length > 0 && projs.every((p) => demoIds.has(p.id));
+  }
+
+  function preserveUserPrefs(baseState, prev) {
+    if (!prev) return baseState;
+    if (prev.aiConfig) {
+      baseState.aiConfig = mergeDeep(baseState.aiConfig, prev.aiConfig);
+      if (!Array.isArray(baseState.aiConfig.customProviders)) baseState.aiConfig.customProviders = [];
+      if (baseState.aiConfig.apiKey && !baseState.aiConfig.enabled) {
+        baseState.aiConfig.enabled = true;
+      }
+    }
+    if (prev.currentUser) baseState.currentUser = mergeDeep(baseState.currentUser, prev.currentUser);
+    if (prev.digitalHuman) baseState.digitalHuman = mergeDeep(baseState.digitalHuman, prev.digitalHuman);
+    if (prev.ui) {
+      baseState.ui.dnd = !!prev.ui.dnd;
+      baseState.ui.railCollapsed = prev.ui.railCollapsed !== undefined ? prev.ui.railCollapsed : baseState.ui.railCollapsed;
+      baseState.ui.subrailCollapsed = !!prev.ui.subrailCollapsed;
+    }
+    return baseState;
+  }
+
   async function loadPersistedState() {
     try {
+      let saved = null;
       if (window.lawrenceAPI) {
         appInfo = await window.lawrenceAPI.getAppInfo();
-        const saved = await window.lawrenceAPI.loadState();
-        if (saved && saved.schemaVersion) {
-          state = mergeDeep(createDefaultState(), saved);
-          if (state.aiConfig && state.aiConfig.provider === 'openai-compatible' && !state.aiConfig.apiKey) {
-            state.aiConfig.provider = 'deepseek';
-            state.aiConfig.providerName = 'DeepSeek';
-            state.aiConfig.baseUrl = 'https://api.deepseek.com/v1';
-            state.aiConfig.model = 'deepseek-chat';
-          }
-          if (!Array.isArray(state.aiConfig.customProviders)) state.aiConfig.customProviders = [];
-        }
+        saved = await window.lawrenceAPI.loadState();
         window.lawrenceAPI.onMenuAction(handleMenuAction);
       } else {
         const raw = localStorage.getItem('lawrence_desktop_state_v1');
-        if (raw) {
-          state = mergeDeep(createDefaultState(), JSON.parse(raw));
+        if (raw) saved = JSON.parse(raw);
+      }
+
+      if (saved && saved.schemaVersion) {
+        if (isLegacyUntouchedDemoState(saved)) {
+          state = preserveUserPrefs(createDefaultState(), saved);
+          persistState();
+        } else {
+          state = mergeDeep(createDefaultState(), saved);
+          state.schemaVersion = 2;
         }
+        if (state.aiConfig && state.aiConfig.provider === 'openai-compatible' && !state.aiConfig.apiKey) {
+          state.aiConfig.provider = 'deepseek';
+          state.aiConfig.providerName = 'DeepSeek';
+          state.aiConfig.baseUrl = 'https://api.deepseek.com/v1';
+          state.aiConfig.model = 'deepseek-chat';
+        }
+        if (!Array.isArray(state.aiConfig.customProviders)) state.aiConfig.customProviders = [];
       }
     } catch (err) {
       console.error('Failed to load state:', err);
@@ -549,10 +581,10 @@
       <div class="avatar-hero-name">${escapeHtml(state.digitalHuman.customName)}</div>
       <div class="avatar-hero-desc">${escapeHtml(avatar.role)} · 您的专属法律数字员工，本地运行、审批可控</div>
       <div class="quick-prompts">
-        <button class="quick-chip" data-prompt="帮我起草一份新加坡数据跨境合规备忘录">起草出海合规备忘录</button>
-        <button class="quick-chip" data-prompt="帮我把 SPA 第 8.2 条赔偿上限修订为 15% 并生成对外邮件审批">生成 SPA 红线邮件审批</button>
-        <button class="quick-chip" data-prompt="创建明天下午的星海并购案交割清单复核日程">创建项目日程</button>
-        <button class="quick-chip" data-prompt="每周一早上定期监控新加坡与印尼医疗器械法规更新">设置周期监管追踪</button>
+        <button class="quick-chip" data-prompt="帮我起草一份双边保密协议（NDA）核心条款">起草保密协议条款</button>
+        <button class="quick-chip" data-prompt="请梳理合同违约责任与赔偿上限的常见谈判底线">梳理赔偿上限谈判底线</button>
+        <button class="quick-chip" data-prompt="创建一个明日下午的客户案件沟通日程">创建客户日程</button>
+        <button class="quick-chip" data-prompt="设置每周一早上 9 点的行业法规动态追踪任务">设置周期法规追踪</button>
       </div>
     `;
     $('#heroAvatarClick').addEventListener('click', () => {
@@ -595,6 +627,15 @@
     scroll.scrollTop = scroll.scrollHeight;
   }
 
+  function formatChatText(raw) {
+    const safe = escapeHtml(raw || '');
+    return safe
+      .replace(/^###\s+(.+)$/gm, '<strong>$1</strong>')
+      .replace(/^##\s+(.+)$/gm, '<strong>$1</strong>')
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/`([^`]+)`/g, '<code style="background:rgba(15,23,42,0.07);padding:1px 5px;border-radius:4px;font-size:12px;">$1</code>');
+  }
+
   function renderMessageHtml(m) {
     const isUser = m.sender === 'user';
     const who = isUser ? state.currentUser.name : state.digitalHuman.customName;
@@ -615,7 +656,7 @@
     return `
       <div class="msg-row ${isUser ? 'user' : 'ai'}">
         <div class="msg-meta">${escapeHtml(who)} · ${escapeHtml(m.time || '')}${modelTag}</div>
-        <div class="msg-bubble">${escapeHtml(m.text || '')}</div>
+        <div class="msg-bubble">${isUser ? escapeHtml(m.text || '') : formatChatText(m.text || '')}</div>
         ${cardHtml}
         ${pillsHtml}
       </div>
@@ -1059,7 +1100,7 @@
             ['shared_with_me', '与我共享']
           ].map(([k, label]) => `<button class="seg-btn ${filter === k ? 'active' : ''}" data-pfilter="${k}">${label}</button>`).join('')}
         </div>
-        <div class="card-grid">
+        ${list.length ? `<div class="card-grid">
           ${list.map((p) => `
             <div class="card clickable" data-open-proj="${p.id}">
               <div class="card-row">
@@ -1076,7 +1117,7 @@
               ${p.localFolder ? `<div class="card-meta" style="color:var(--brand-purple);">📂 已绑定本地目录：${escapeHtml(p.localFolder)}</div>` : ''}
             </div>
           `).join('')}
-        </div>
+        </div>` : '<div class="card"><div class="card-meta">暂无项目卷宗，点击右上角「＋ 新建项目」创建您的第一个案件或交易卷宗。</div></div>'}
       </div>
     `;
 
@@ -1262,7 +1303,7 @@
           ].map(([k, label]) => `<button class="seg-btn ${filter === k ? 'active' : ''}" data-ifilter="${k}">${label}</button>`).join('')}
         </div>
         <div class="stack-list">
-          ${list.map((item) => `
+          ${list.length ? list.map((item) => `
             <div class="card">
               <div class="card-row">
                 <div class="card-title">${escapeHtml(item.title)}</div>
@@ -1283,11 +1324,11 @@
                   <button class="btn btn-danger btn-sm" data-inb-act="reject-a2a" data-id="${item.id}">拒绝</button>
                 ` : ''}
                 ${item.category === 'unfiled' && item.status === 'pending' ? `
-                  <button class="btn btn-primary btn-sm" data-inb-act="file-memo" data-id="${item.id}">归档至「星海跨境并购案」</button>
+                  <button class="btn btn-primary btn-sm" data-inb-act="file-memo" data-id="${item.id}">归档至项目卷宗</button>
                 ` : ''}
               </div>
             </div>
-          `).join('')}
+          `).join('') : '<div class="card"><div class="card-meta">当前暂无待处理审批事项。</div></div>'}
         </div>
       </div>
     `;
@@ -1430,7 +1471,7 @@
           ].map(([k, l]) => `<button class="seg-btn ${sf === k ? 'active' : ''}" data-asf="${k}">${l}</button>`).join('')}
         </div>
         <div class="stack-list">
-          ${list.map((a) => `
+          ${list.length ? list.map((a) => `
             <div class="card">
               <div class="card-row">
                 <div class="card-title">${escapeHtml(a.title)}</div>
@@ -1446,7 +1487,7 @@
                 <button class="btn btn-sm" data-auto-act="chat" data-id="${a.id}">在对话中跟进</button>
               </div>
             </div>
-          `).join('')}
+          `).join('') : '<div class="card"><div class="card-meta">当前暂无任务，点击右上角「＋ 新建任务」或在对话中直接下达指令。</div></div>'}
         </div>
       </div>
     `;
@@ -1644,7 +1685,7 @@
           ).join('')}
           <input id="skillSearchInput" class="form-input" style="max-width:240px;margin-left:auto;" placeholder="搜索技能..." value="${escapeHtml(state.ui.skillSearch || '')}" />
         </div>
-        <div class="card-grid">
+        ${list.length ? `<div class="card-grid">
           ${list.map((s) => `
             <div class="card">
               <div class="card-row">
@@ -1659,7 +1700,7 @@
               </div>
             </div>
           `).join('')}
-        </div>
+        </div>` : '<div class="card"><div class="card-meta">当前分类下暂无技能，可点击右上角「＋ 添加技能」创建您的专属法律技能。</div></div>'}
       </div>
     `;
 
@@ -1717,7 +1758,7 @@
             `<button class="seg-btn ${tf === k ? 'active' : ''}" data-atf="${k}">${l}</button>`
           ).join('')}
         </div>
-        <div class="card-grid">
+        ${list.length ? `<div class="card-grid">
           ${list.map((a) => `
             <div class="card clickable" data-art-id="${a.id}">
               <div class="card-row">
@@ -1731,7 +1772,7 @@
               </div>
             </div>
           `).join('')}
-        </div>
+        </div>` : '<div class="card"><div class="card-meta">暂无已沉淀的工作成果，在对话中生成法律文书或表格后将自动归档于此。</div></div>'}
       </div>
     `;
 
@@ -1816,9 +1857,10 @@
         <div class="card">
           <div class="card-title">本地持久化数据管理</div>
           <div class="card-meta">数据存储路径：<code>${escapeHtml(appInfo.stateFilePath || 'Browser localStorage')}</code></div>
-          <div style="display:flex;gap:8px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn" id="openDataDirBtn">打开本地数据目录</button>
-            <button class="btn btn-danger" id="resetDemoBtn">重置为初始演示数据</button>
+            <button class="btn btn-danger" id="clearDataBtn">清空全部业务数据（保留 AI 配置）</button>
+            <button class="btn" id="loadDemoBtn">加载演示数据（体验全流程）</button>
           </div>
         </div>
       `;
@@ -1831,12 +1873,19 @@
         if (window.lawrenceAPI && appInfo.userDataPath) window.lawrenceAPI.openPath(appInfo.userDataPath);
         else toast('仅桌面端支持打开本地目录');
       });
-      $('#resetDemoBtn').addEventListener('click', async () => {
-        if (window.lawrenceAPI) await window.lawrenceAPI.resetState();
-        else localStorage.removeItem('lawrence_desktop_state_v1');
-        state = createDefaultState();
-        toast('已恢复初始演示数据');
+      $('#clearDataBtn').addEventListener('click', async () => {
+        state = preserveUserPrefs(createDefaultState(), state);
+        state.ui.activeView = 'settings';
+        state.ui.settingsTab = 'general';
+        toast('已清空全部业务数据（已保留您的 AI 模型配置）');
         renderAll();
+        persistState();
+      });
+      $('#loadDemoBtn').addEventListener('click', async () => {
+        state = preserveUserPrefs(createDemoState(), state);
+        toast('已加载演示数据（已保留您的 AI 模型配置）');
+        renderAll();
+        persistState();
       });
     } else if (tab === 'ai') {
       const cfg = state.aiConfig;
@@ -1845,7 +1894,7 @@
       pane.innerHTML = `
         <div class="card">
           <div class="card-title">大模型配置（默认 DeepSeek，支持自定义其他模型商）</div>
-          <div class="card-sub">默认已预置 DeepSeek 官方配置（deepseek-chat / deepseek-reasoner）；切换为「自定义模型商」后可自由添加任意 OpenAI 兼容模型商并保存。未启用时使用内置离线法律引擎。</div>
+          <div class="card-sub">默认已预置 DeepSeek 官方配置；切换为「自定义模型商」后可自由添加任意 OpenAI 兼容模型商并保存。填写 API Key 并保存后将自动启用真实大模型对话。</div>
           <div class="form-group">
             <label style="display:flex;align-items:center;gap:8px;font-weight:600;">
               <input type="checkbox" id="aiEnabledChk" ${cfg.enabled ? 'checked' : ''} /> 启用真实大模型对话
@@ -1871,13 +1920,14 @@
             <input id="aiApiKey" type="password" class="form-input" value="${escapeHtml(cfg.apiKey)}" placeholder="sk-..." />
           </div>
           <div class="form-group">
-            <label class="form-label">模型名称（Model）</label>
+            <label class="form-label">模型名称（API Model ID）</label>
             <input id="aiModel" class="form-input" value="${escapeHtml(cfg.model || 'deepseek-chat')}" placeholder="deepseek-chat" />
             ${isDeepSeek ? `
               <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
-                <button class="quick-chip" data-pick-model="deepseek-chat">deepseek-chat（通用对话）</button>
-                <button class="quick-chip" data-pick-model="deepseek-reasoner">deepseek-reasoner（深度推理）</button>
+                <button class="quick-chip" data-pick-model="deepseek-chat">DeepSeek-V3 (deepseek-chat)</button>
+                <button class="quick-chip" data-pick-model="deepseek-reasoner">DeepSeek-R1 深度推理 (deepseek-reasoner)</button>
               </div>
+              <div class="card-meta" style="margin-top:6px;">说明：DeepSeek 官方 API 的模型 ID 固定为 <code>deepseek-chat</code>（对应 DeepSeek-V3）和 <code>deepseek-reasoner</code>（对应 DeepSeek-R1）。</div>
             ` : ''}
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -1924,13 +1974,23 @@
       });
       $('#saveAiBtn').addEventListener('click', () => {
         const pid = $('#aiProviderSel').value;
-        cfg.enabled = $('#aiEnabledChk').checked;
+        const wasEnabled = !!cfg.enabled;
+        const baseUrl = $('#aiBaseUrl').value.trim();
+        const apiKey = $('#aiApiKey').value.trim();
+        const model = $('#aiModel').value.trim();
+        const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?/i.test(baseUrl);
+        let enabled = $('#aiEnabledChk').checked;
+        if (!wasEnabled && !enabled && baseUrl && model && (apiKey || isLocal)) {
+          enabled = true;
+          $('#aiEnabledChk').checked = true;
+        }
+        cfg.enabled = enabled;
         cfg.provider = pid;
         cfg.providerName = pid === 'deepseek' ? 'DeepSeek' : ($('#aiCustomName').value.trim() || '自定义模型商');
-        cfg.baseUrl = $('#aiBaseUrl').value.trim();
-        cfg.apiKey = $('#aiApiKey').value.trim();
-        cfg.model = $('#aiModel').value.trim();
-        toast(`已保存模型配置：${cfg.providerName} (${cfg.model})`);
+        cfg.baseUrl = baseUrl;
+        cfg.apiKey = apiKey;
+        cfg.model = model;
+        toast(`已保存模型配置：${cfg.providerName} (${cfg.model})${cfg.enabled ? ' · 已启用' : ''}`);
         renderChrome();
         persistState();
       });
@@ -1977,12 +2037,25 @@
           resEl.textContent = '请在 Electron 桌面客户端中测试 API 连通性。';
           return;
         }
-        const res = await window.lawrenceAPI.testAIConnection({
-          baseUrl: $('#aiBaseUrl').value.trim(),
-          apiKey: $('#aiApiKey').value.trim(),
-          model: $('#aiModel').value.trim()
-        });
-        resEl.textContent = res.ok ? `✅ 连接成功！模型回复：${res.reply}` : `❌ 连接失败：${res.error}`;
+        const baseUrl = $('#aiBaseUrl').value.trim();
+        const apiKey = $('#aiApiKey').value.trim();
+        const model = $('#aiModel').value.trim();
+        const res = await window.lawrenceAPI.testAIConnection({ baseUrl, apiKey, model });
+        if (res.ok) {
+          const pid = $('#aiProviderSel').value;
+          cfg.enabled = true;
+          cfg.provider = pid;
+          cfg.providerName = pid === 'deepseek' ? 'DeepSeek' : ($('#aiCustomName').value.trim() || '自定义模型商');
+          cfg.baseUrl = baseUrl;
+          cfg.apiKey = apiKey;
+          cfg.model = model;
+          $('#aiEnabledChk').checked = true;
+          renderChrome();
+          persistState();
+          resEl.textContent = `✅ 连接成功并已自动启用！模型回复：${res.reply}`;
+        } else {
+          resEl.textContent = `❌ 连接失败：${res.error}`;
+        }
       });
     } else if (tab === 'profile') {
       const u = state.currentUser;

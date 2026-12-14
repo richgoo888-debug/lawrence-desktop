@@ -38,9 +38,140 @@
     { module: '律所成员与角色管理', partner: '只读', lawyer: '无权限', paralegal: '无权限', admin: '完全管理' }
   ];
 
+  function getTodayIsoDate() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
   function createDefaultState() {
+    const now = new Date();
     return {
-      schemaVersion: 1,
+      schemaVersion: 2,
+      ui: {
+        activeView: 'chat',
+        activeTopicId: 'main',
+        activeProjectId: null,
+        railCollapsed: true,
+        subrailCollapsed: false,
+        drawerOpen: false,
+        drawerTab: 'artifacts',
+        dnd: false,
+        settingsTab: 'general',
+        inboxFilter: 'all',
+        projectFilter: 'all',
+        projectDetailTab: 'all',
+        autoTab: 'once',
+        autoStatusFilter: 'all',
+        autoSort: 'recent',
+        calendarSelectedDate: getTodayIsoDate(),
+        calendarStatusFilter: 'all',
+        calendarMonth: { year: now.getFullYear(), month: now.getMonth() },
+        skillTab: 'personal',
+        skillSearch: '',
+        artifactOwnerFilter: 'all',
+        artifactSourceFilter: 'all',
+        artifactTypeFilter: 'all',
+        feedMode: 'rich'
+      },
+      currentUser: {
+        id: 'u-lin',
+        name: '林致远',
+        shortName: '林',
+        title: '办案律师',
+        role: 'lawyer',
+        email: 'lin.zhiyuan@wiselaw.cn',
+        team: '跨境并购与投融资部'
+      },
+      users: [
+        { id: 'u-lin', name: '林致远', shortName: '林', title: '办案律师', role: 'lawyer', roleLabel: '办案律师', email: 'lin.zhiyuan@wiselaw.cn', team: '跨境并购部', status: 'active' },
+        { id: 'u-admin', name: '陈明哲', shortName: '陈', title: '律所管理员', role: 'admin', roleLabel: '律所管理员', email: 'chen.mingzhe@wiselaw.cn', team: '风险与合规委员会', status: 'active' }
+      ],
+      digitalHuman: {
+        avatarId: 'yingshi',
+        customName: '颖诗 · Lawrence',
+        customDataUrl: ''
+      },
+      aiConfig: {
+        enabled: false,
+        provider: 'deepseek',
+        providerName: 'DeepSeek',
+        baseUrl: 'https://api.deepseek.com/v1',
+        apiKey: '',
+        model: 'deepseek-chat',
+        temperature: 0.3,
+        customProviders: []
+      },
+      projects: [],
+      topics: [
+        {
+          id: 'main',
+          title: '主聊天',
+          isMain: true,
+          pinned: true,
+          projectId: null,
+          updatedAt: '刚刚'
+        }
+      ],
+      messagesByTopic: {
+        main: [
+          {
+            id: 'm-welcome',
+            sender: 'ai',
+            time: '刚刚',
+            text: '您好！我是您的专属法律数字员工 Lawrence。\n当前为全新空白工作台，您可以直接发送法律问题、上传本地合同文件，或前往左侧「项目卷宗」创建您的第一个案件。如需体验完整示例数据，可在「设置 → 常规与数据」中一键加载演示数据。'
+          }
+        ]
+      },
+      inbox: [],
+      ideas: [],
+      automations: [],
+      calendar: [],
+      skills: [
+        {
+          id: 'sk-conflict',
+          name: '律所利益冲突与隔离墙合规校验',
+          category: 'system',
+          sharedOrg: true,
+          enabled: true,
+          desc: '系统内置合规技能：跨项目引用前强制检查 Ethical Wall 与 A2A 白名单。'
+        }
+      ],
+      artifacts: [],
+      feeds: [],
+      rules: [
+        { id: 'r-g1', scope: 'global', title: '对外发送强制人工审批', enabled: true, content: '所有对外发送的邮件、律师函及合同修订稿必须先进入「待处理」审批流，严禁自动静默发送。' },
+        { id: 'r-g2', scope: 'global', title: '利益冲突隔离墙红线', enabled: true, content: '标记为「利益冲突隔离墙」的项目禁止一切跨项目检索、A2A 授权与知识摘要共享。' }
+      ],
+      connectors: [
+        { id: 'conn-mail', name: 'Microsoft Outlook / Exchange', status: 'disconnected', mode: 'read-only', desc: '监听案件相关往来邮件，对外发信须经人工审批。' },
+        { id: 'conn-imanage', name: 'iManage 律所卷宗库', status: 'disconnected', mode: 'write-approval', desc: '双向同步项目卷宗文档与版本号。' },
+        { id: 'conn-gdrive', name: 'Google Drive / OneDrive', status: 'disconnected', mode: 'read-only', desc: '连接云盘共享数据室（VDR）资料。' },
+        { id: 'conn-lexis', name: '威科先行 / LexisNexis 法规库', status: 'disconnected', mode: 'read-only', desc: '实时核验最新法规与判例引用。' }
+      ],
+      channels: [
+        { id: 'ch-desktop', name: 'Lawrence 桌面客户端', status: 'connected', anchor: true, lastSync: '实时在线' },
+        { id: 'ch-wecom', name: '企业微信', status: 'disconnected', anchor: false, lastSync: '未连接' },
+        { id: 'ch-feishu', name: '飞书 Feishu', status: 'disconnected', anchor: false, lastSync: '未连接' },
+        { id: 'ch-wechat', name: '微信个人号助手', status: 'disconnected', anchor: false, lastSync: '未连接' },
+        { id: 'ch-whatsapp', name: 'WhatsApp Business', status: 'disconnected', anchor: false, lastSync: '未连接' },
+        { id: 'ch-teams', name: 'Microsoft Teams', status: 'disconnected', anchor: false, lastSync: '未连接' },
+        { id: 'ch-slack', name: 'Slack', status: 'disconnected', anchor: false, lastSync: '未连接' },
+        { id: 'ch-dingtalk', name: '钉钉', status: 'disconnected', anchor: false, lastSync: '未连接' },
+        { id: 'ch-email', name: '邮件推送网关', status: 'disconnected', anchor: false, lastSync: '未连接' }
+      ],
+      a2aWhitelist: [],
+      feedTopics: [],
+      taskLog: [],
+      inputsLog: []
+    };
+  }
+
+  function createDemoState() {
+    return {
+      schemaVersion: 2,
       ui: {
         activeView: 'chat',
         activeTopicId: 'main',
@@ -695,6 +826,7 @@
     AVATARS,
     ROLE_PERMISSION_MATRIX,
     renderAvatarSvg,
-    createDefaultState
+    createDefaultState,
+    createDemoState
   };
 })();
