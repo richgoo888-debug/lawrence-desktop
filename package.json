@@ -50,7 +50,7 @@
       "artifactName": "Lawrence-2.0-${version}-mac-${arch}.${ext}"
     },
     "dmg": {
-      "title": "Lawrence 2.0 安装程序",
+      "title": "Lawrence 2.0 ${arch}",
       "contents": [
         {
           "x": 130,
