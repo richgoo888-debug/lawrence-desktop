@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: blob:;" />
+  <title>Lawrence 2.0 — WiseLaw 法律数字员工工作台</title>
+  <link rel="stylesheet" href="./styles/app.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Left Primary Navigation Rail -->
+    <aside id="navRail" class="nav-rail collapsed" aria-label="主导航">
+      <div class="rail-drag-spacer"></div>
+      <div class="rail-brand" id="railBrand" title="Lawrence 2.0 — WiseLaw">
+        <div class="brand-mark">L</div>
+        <div class="brand-meta">
+          <div class="brand-title">Lawrence 2.0</div>
+          <div class="brand-sub">WiseLaw 工作台</div>
+        </div>
+      </div>
+
+      <nav class="rail-nav" id="railNav">
+        <button class="rail-item active" data-view="chat" title="聊天">
+          <span class="rail-icon" data-icon="chat"></span>
+          <span class="rail-label">聊天</span>
+        </button>
+        <button class="rail-item" data-view="projects" title="项目">
+          <span class="rail-icon" data-icon="projects"></span>
+          <span class="rail-label">项目</span>
+        </button>
+        <button class="rail-item" data-view="inbox" title="待处理">
+          <span class="rail-icon" data-icon="inbox"></span>
+          <span class="rail-label">待处理</span>
+          <span class="rail-badge" id="badgeInbox">0</span>
+        </button>
+        <button class="rail-item" data-view="ideas" title="点子">
+          <span class="rail-icon" data-icon="ideas"></span>
+          <span class="rail-label">点子</span>
+          <span class="rail-badge" id="badgeIdeas">0</span>
+        </button>
+        <button class="rail-item" data-view="automations" title="任务">
+          <span class="rail-icon" data-icon="automations"></span>
+          <span class="rail-label">任务</span>
+        </button>
+        <button class="rail-item" data-view="calendar" title="日程">
+          <span class="rail-icon" data-icon="calendar"></span>
+          <span class="rail-label">日程</span>
+          <span class="rail-badge" id="badgeCalendar">0</span>
+        </button>
+        <button class="rail-item" data-view="skills" title="技能">
+          <span class="rail-icon" data-icon="skills"></span>
+          <span class="rail-label">技能</span>
+        </button>
+        <button class="rail-item" data-view="artifacts" title="资源库">
+          <span class="rail-icon" data-icon="artifacts"></span>
+          <span class="rail-label">资源库</span>
+        </button>
+      </nav>
+
+      <div class="rail-footer">
+        <button class="rail-item" data-view="settings" title="设置 (⌘,)">
+          <span class="rail-icon" data-icon="settings"></span>
+          <span class="rail-label">设置</span>
+        </button>
+        <button class="rail-item" id="roleMenuBtn" title="切换身份 / 账号">
+          <span class="rail-avatar" id="railUserAvatar">林</span>
+          <span class="rail-label" id="railUserLabel">林律师 · 办案律师</span>
+        </button>
+        <button class="rail-item" id="toggleRailBtn" title="展开/收起边栏 (⌘\)">
+          <span class="rail-icon" data-icon="sidebar"></span>
+          <span class="rail-label">收起导航</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Chat Subrail (Threads / Topics) -->
+    <aside id="chatSubrail" class="chat-subrail" aria-label="会话列表">
+      <div class="subrail-header">
+        <div class="subrail-search-wrap">
+          <span class="search-ico">⌕</span>
+          <input id="topicSearchInput" type="text" placeholder="搜索旁聊与会话..." />
+        </div>
+        <button id="newTopicBtn" class="icon-btn" title="新建旁聊 (⌘N)">＋</button>
+      </div>
+      <div class="subrail-body" id="subrailList"></div>
+    </aside>
+
+    <!-- Main Workspace Area -->
+    <main class="main-stage">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="toggleSubrailBtn" class="icon-btn subtle" title="显示/隐藏会话列表 (⌘B)">☰</button>
+          <div class="topbar-title-group">
+            <h1 id="topbarTitle" class="topbar-title">主聊天</h1>
+            <span id="topbarSubtitle" class="topbar-subtitle">Lawrence 2.0 · 本地持久化已开启</span>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <button id="aiModePill" class="status-pill" title="点击配置大模型 API">
+            <span class="dot"></span>
+            <span id="aiModeText">内置法律引擎</span>
+          </button>
+          <button id="dndToggleBtn" class="topbar-btn" title="免打扰模式 (⌘D)">
+            <span id="dndIndicator">免打扰：关</span>
+          </button>
+          <button id="feedsBtn" class="topbar-btn primary-soft" title="查看法律动态与行业简报">
+            动态 <span class="mini-count" id="feedsCount">3</span>
+          </button>
+          <button id="toggleDrawerBtn" class="icon-btn subtle" title="展开/收起右侧工作抽屉 (⌘E)">◫</button>
+        </div>
+      </header>
+
+      <!-- Views Container -->
+      <div class="workspace-body">
+        <section class="views-host">
+          <!-- View 1: Chat -->
+          <div id="view-chat" class="view active">
+            <div id="chatMatterBanner" class="matter-banner hidden"></div>
+            <div id="chatScrollArea" class="chat-scroll">
+              <div id="floatingAvatarHero" class="avatar-hero"></div>
+              <div id="chatMessages" class="chat-messages"></div>
+            </div>
+
+            <!-- Chat Composer -->
+            <div class="composer-wrap">
+              <div id="composerChips" class="composer-chips hidden"></div>
+              <div class="composer-box">
+                <div class="composer-plus-wrap">
+                  <button id="composerPlusBtn" class="composer-icon-btn" title="添加附件、关联项目或挂载技能">＋</button>
+                  <div id="composerPopover" class="popover-menu hidden">
+                    <button class="popover-item" id="popUploadFile">
+                      <span>📎 上传本地文件</span>
+                      <span class="popover-hint">真实读取</span>
+                    </button>
+                    <button class="popover-item has-sub" id="popBindProject">
+                      <span>📁 关联项目卷宗</span>
+                      <span class="popover-arrow">›</span>
+                    </button>
+                    <button class="popover-item has-sub" id="popMountSkill">
+                      <span>⚡ 挂载法律技能</span>
+                      <span class="popover-arrow">›</span>
+                    </button>
+                  </div>
+                  <div id="composerSubPopover" class="popover-menu sub hidden"></div>
+                </div>
+                <textarea id="chatInput" rows="1" placeholder="输入法律任务指令，例如：审阅 SPA 赔偿上限条款、起草出海合规清单，或按 ⌘N 开启旁聊..."></textarea>
+                <button id="voiceInputBtn" class="composer-icon-btn" title="模拟语音备忘录录入">🎙</button>
+                <button id="sendMsgBtn" class="send-btn" title="发送 (Enter)">发送</button>
+              </div>
+              <div class="composer-footer-hint">
+                <span>Enter 发送 · Shift+Enter 换行</span>
+                <span id="activeRulesHint">已加载 4 条生效规则</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- View 2: Projects List -->
+          <div id="view-projects" class="view"></div>
+
+          <!-- View 3: Project Detail -->
+          <div id="view-project" class="view"></div>
+
+          <!-- View 4: Inbox -->
+          <div id="view-inbox" class="view"></div>
+
+          <!-- View 5: Ideas -->
+          <div id="view-ideas" class="view"></div>
+
+          <!-- View 6: Automations -->
+          <div id="view-automations" class="view"></div>
+
+          <!-- View 7: Calendar -->
+          <div id="view-calendar" class="view"></div>
+
+          <!-- View 8: Skills -->
+          <div id="view-skills" class="view"></div>
+
+          <!-- View 9: Artifacts -->
+          <div id="view-artifacts" class="view"></div>
+
+          <!-- View 10: Settings -->
+          <div id="view-settings" class="view"></div>
+        </section>
+
+        <!-- Right Collapsible Drawer -->
+        <aside id="rightDrawer" class="right-drawer closed" aria-label="工作抽屉">
+          <div class="drawer-tabs" id="drawerTabs">
+            <button class="drawer-tab active" data-tab="artifacts">交付成果</button>
+            <button class="drawer-tab" data-tab="inputs">原始文件</button>
+            <button class="drawer-tab" data-tab="sources">引用依据</button>
+            <button class="drawer-tab" data-tab="memory">渠道</button>
+            <button class="drawer-tab" data-tab="tasklog">任务日志</button>
+          </div>
+          <div id="drawerContent" class="drawer-content"></div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <!-- Global Modal Host -->
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div id="modalDialog" class="modal-dialog" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h2 id="modalTitle" class="modal-title"></h2>
+        <button id="modalCloseBtn" class="icon-btn subtle" aria-label="关闭">✕</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+      <div id="modalFooter" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- Role / Context Popover -->
+  <div id="rolePopover" class="floating-menu hidden"></div>
+
+  <!-- Toast Host -->
+  <div id="toastHost" class="toast-host"></div>
+
+  <script src="./js/default-state.js"></script>
+  <script src="./js/workflow-engine.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>

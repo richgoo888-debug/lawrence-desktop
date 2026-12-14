@@ -1,0 +1,95 @@
+name: Build & Release Desktop Installers
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: '发布版本号标签（例如 v1.0.0）'
+        required: false
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build macOS installers (.dmg & .zip)
+        if: runner.os == 'macOS'
+        run: npm run build:mac
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Build Windows installer (.exe)
+        if: runner.os == 'Windows'
+        run: npm run build:win
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ runner.os }}
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.exe
+            !dist/*.blockmap
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Download all installer artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh release-assets
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+          name: Lawrence 2.0 (${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }})
+          generate_release_notes: true
+          files: |
+            release-assets/*.dmg
+            release-assets/*.zip
+            release-assets/*.exe
+          body: |
+            ## Lawrence 2.0 — WiseLaw 法律数字员工工作台
+
+            下载对应系统的安装包，双击即可直接安装使用，无需部署服务器：
+            - **macOS (Apple Silicon / M1-M4)**：下载 `*-mac-arm64.dmg`
+            - **macOS (Intel)**：下载 `*-mac-x64.dmg`
+            - **Windows (64位)**：下载 `*-win-x64.exe`
+
+            ### 核心特性
+            - 本地持久化存储：所有会话、项目卷宗、审批记录、规则、技能与日程均自动保存在本地。
+            - 真实文件系统交互：支持绑定本地案件文件夹、上传本地文件、一键导出 Word/Markdown/HTML。
+            - 开箱即用 + 可选大模型：内置完整法律工作流引擎，同时支持在「设置 → AI 模型」中接入 OpenAI / DeepSeek / 通义千问 / Gemini / Ollama 等兼容接口。
